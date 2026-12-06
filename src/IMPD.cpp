@@ -450,8 +450,8 @@ const Char Interpreter::ESCAPE_CODES[ESCAPE_CODE_COUNT] = { '\a', '\b', '\f', '\
 */
 int Interpreter::findFunction(int n /* string length */, const char* s /* string (zero terminated) */) {
 	static const char* STRINGS[22] = {
-		"abs", "acos", "asin", "atan", "ceil", "cos", "cosh", "exp", "floor", "log", 
-		"log10", "sin", "sinh", "sqrt", "tan", "tanh", "round", "atan2", "hypot", "pi", 
+		"abs", "acos", "asin", "atan", "ceil", "cos", "cosh", "exp", "floor", "log",
+		"log10", "sin", "sinh", "sqrt", "tan", "tanh", "round", "atan2", "hypot", "pi",
 		"len", "def"
 	};
 	static const int HASH_TABLE[64] = {

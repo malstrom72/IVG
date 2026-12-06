@@ -2629,6 +2629,8 @@ static int findIVGFontInstruction(size_t n /* string length */, const char* s /*
 	static const int HASH_TABLE[4] = {
 		2, 1, -1, 0
 	};
+	const unsigned char* p = (const unsigned char*) s;
+	(void) p; /* the hash expression reads no characters */
 	assert(s[n] == '\0');
 	if (n < 4 || n > 7) {
 		return -1;
