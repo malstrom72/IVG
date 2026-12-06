@@ -26,6 +26,7 @@ var HTML_ELEMENTS = [
 	"forceEval",
 	"hashes",
 	"startStop",
+	"copyButton",
 	"testStatus",
 ];
 var elements = {};
@@ -47,6 +48,11 @@ try {
 			// Hide the self-tests/mode status line entirely when not debugging
 			elements.testStatus.style.display = "none";
 			elements.testStatus.textContent = "";
+		}
+		// Hide the output box (legend + index table) in non-debug mode
+		if (elements.hashes) {
+			elements.hashes.style.display = "none";
+			elements.hashes.textContent = "";
 		}
 	}
 } catch (err) {
@@ -82,7 +88,21 @@ if (elements.requireZeroTermination)
 		try {
 			var code = elements.editor.value || "";
 			if (code) {
-				elements.editor.value = rewriteZeroTerminationMode(code, elements.requireZeroTermination.checked);
+				var zeroTerminated = elements.requireZeroTermination.checked;
+				code = rewriteZeroTerminationMode(code, zeroTerminated);
+				if (!zeroTerminated) {
+					// The current expression may read the terminator at p[minLength].
+					var list = [];
+					try {
+						list = parseStringsFromEditor(code);
+					} catch (parseErr) {
+						console.error("Failed to parse strings for the zero-termination check", parseErr);
+					}
+					var minLength = Infinity;
+					for (var k = 0; k < list.length; ++k) minLength = Math.min(minLength, list[k].length);
+					if (list.length) code = invalidateZeroTerminatedExpression(code, minLength);
+				}
+				elements.editor.value = code;
 				lastInputText = elements.editor.value;
 			}
 		} catch (err) {
@@ -126,33 +146,28 @@ function toggleRun() {
 	updateCodeMetadata(); // sync STRINGS length and min/max guard
 }
 window.toggleRun = toggleRun; // expose for inline onclick
-function parseStringsFromEditor(text) {
-	var p = text.indexOf("STRINGS");
-	if (p >= 0) {
-		p = text.indexOf("{", p);
-		if (p < 0) throw new Error("No '{' after STRINGS.");
-		var i = p + 1,
-			depth = 1,
-			body = "";
-		while (i < text.length && depth > 0) {
-			var ch = text[i++];
-			if (ch === "{") depth++;
-			else if (ch === "}") depth--;
-			if (depth > 0) body += ch;
+
+function copyHashes() {
+	// Copy the top edit box (C code solution), not the output legend/table
+	try {
+		var text = elements.editor && typeof elements.editor.value === "string" ? elements.editor.value : "";
+		if (navigator.clipboard && navigator.clipboard.writeText) {
+			navigator.clipboard.writeText(text);
+		} else {
+			var t = document.createElement("textarea");
+			t.value = text;
+			document.body.appendChild(t);
+			t.select();
+			document.execCommand("copy");
+			document.body.removeChild(t);
 		}
-		var out = [],
-			j = 0;
-		while (j < body.length) {
-			while (j < body.length && body[j] !== '"' && body[j] !== "'") j++;
-			if (j >= body.length) break;
-			var parsed = parseCString(body.slice(j));
-			out.push(parsed[0]);
-			j += parsed[1];
-		}
-		if (out.length === 0) throw new Error("Found STRINGS but no string literals.");
-		return out;
+	} catch (err) {
+		console.error("Copy failed", err);
 	}
-	return parseQuickHashGenInput(text);
+}
+window.copyHashes = copyHashes;
+function parseStringsFromEditor(text) {
+	return parseStringsFromCode(text);
 }
 // findInitializerRange and findMatchingSquare are provided by the core.
 
@@ -281,16 +296,20 @@ function updateOutput() {
 		} catch (err) {
 			console.error("Failed to apply best solution", err);
 		}
-		var tableSize = best.table.length;
-		var header = "Legend: idx = hash & (tableSize-1) | tableSize=" + tableSize + "\n" + "<string> -> idx=<index> (hash=<raw>)\n";
-		var lines = [header];
-		for (var i = 0; i < strings.length; ++i) {
-			var raw = best.hashes[i];
-			var idx = raw & (tableSize - 1);
-			lines.push(escapeCString(strings[i]) + " -> idx=" + idx + " (hash=" + raw + ")");
+		if (DEBUG) {
+			var tableSize = best.table.length;
+			var header = "Legend: idx = hash & (tableSize-1) | tableSize=" + tableSize + "\n" + "<string> -> idx=<index> (hash=<raw>)\n";
+			var lines = [header];
+			for (var i = 0; i < strings.length; ++i) {
+				var raw = best.hashes[i];
+				var idx = raw & (tableSize - 1);
+				lines.push(escapeCString(strings[i]) + " -> idx=" + idx + " (hash=" + raw + ")");
+			}
+			elements.hashes.textContent = lines.join("\n");
 		}
-		elements.hashes.textContent = lines.join("\n");
-	} else elements.hashes.textContent = "";
+	} else {
+		elements.hashes.textContent = "";
+	}
 	updateModeLabel();
 }
 function intervalFunction() {
@@ -390,7 +409,7 @@ function runSelfTests() {
 		}
 	}
 	T("escape/parse roundtrip", function () {
-		var s = "hej \n \"''\\ \x04 \u2414 \0 \r du";
+		var s = "hej \n \"''\\ \x04 \xe2\x90\x94 \0 \r du";
 		var esc = escapeCString(s);
 		var back = parseCString(esc)[0];
 		if (back !== s) throw new Error("roundtrip");
@@ -422,7 +441,7 @@ function runSelfTests() {
 	});
 	T("rewrite zero-term off/on", function () {
 		var code0 =
-			"static int f(int n, const char* s /* string (zero terminated) */) {\n\tconst unsigned char* p = (const unsigned char*) s;\n\tassert(s[n] == '\\0');\n\tif (n < 2) return -1;\n\tint stringIndex = 0;\n\treturn (stringIndex >= 0 && strcmp(s, STRINGS[stringIndex]) == 0) ? stringIndex : -1;\n}";
+			"static int f(int n, const char* s /* string (zero terminated) */) {\n\tconst unsigned char* p = (const unsigned char*) s;\n\tassert(s[n] == '\\0');\n\tif (n < 2) return -1;\n\tint stringIndex[...]";
 		var off = rewriteZeroTerminationMode(code0, false);
 		if (off.indexOf("zero termination not required") < 0) throw new Error("sig not switched");
 		if (off.indexOf("strncmp(") < 0) throw new Error("return not switched");

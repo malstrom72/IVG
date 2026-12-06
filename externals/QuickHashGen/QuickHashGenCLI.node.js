@@ -74,14 +74,30 @@ for (let i = 0; i < args.length; ++i) {
 	}
 }
 
+// Input is UTF-8 text (a leading BOM is dropped). Strings are stored as their
+// UTF-8 bytes; raw bytes that aren't UTF-8 must be written as \x escapes.
 let inputText;
-if (inputFile) {
-	inputText = fs.readFileSync(inputFile, "utf8");
-} else {
-	inputText = fs.readFileSync(0, "utf8");
+try {
+	inputText = new TextDecoder("utf-8", { fatal: true }).decode(fs.readFileSync(inputFile ? inputFile : 0));
+} catch (e) {
+	if (e && e.code === "ERR_ENCODING_INVALID_ENCODED_DATA") {
+		console.error("Input is not valid UTF-8; write raw bytes as \\x escapes in quoted strings");
+		process.exit(1);
+	}
+	throw e;
 }
 
-let strings = core.parseQuickHashGenInput(inputText);
+function fail(e) {
+	console.error(e && e.message ? e.message : String(e));
+	process.exit(1);
+}
+
+let strings;
+try {
+	strings = core.parseQuickHashGenInput(inputText);
+} catch (e) {
+	fail(e);
+}
 if (!strings.length) {
 	console.error("No strings provided");
 	process.exit(1);
@@ -93,17 +109,22 @@ let maxSize = bounds.maxSize;
 
 let seed = typeof opts.seed === "number" ? opts.seed : (Math.random() * 0x100000000) >>> 0;
 let complexityPRNG = new core.XorshiftPRNG2x32(seed);
-let qh = new core.QuickHashGen(
-	strings,
-	minSize,
-	maxSize,
-	opts.requireZeroTermination,
-	opts.allowMultiplications,
-	opts.allowLength,
-	opts.forceEval,
-	opts.evalTest,
-	seed,
-);
+let qh;
+try {
+	qh = new core.QuickHashGen(
+		strings,
+		minSize,
+		maxSize,
+		opts.requireZeroTermination,
+		opts.allowMultiplications,
+		opts.allowLength,
+		opts.forceEval,
+		opts.evalTest,
+		seed,
+	);
+} catch (e) {
+	fail(e); // duplicate strings, or a string with a zero byte
+}
 let best = null;
 while (qh.getTestedCount() < opts.tests) {
 	const remaining = opts.tests - qh.getTestedCount();
@@ -136,10 +157,11 @@ if (opts.bench) {
 		let bestBench = null;
 		const start = process.hrtime.bigint();
 		while (qhBench.getTestedCount() < opts.tests) {
-			let complexity = complexityRng.nextInt(bestBench === null ? 32 : bestBench.complexity) + 1;
+			let complexity = complexityRng.nextInt(bestBench === null ? 32 : bestBench.complexity + 2) + 1;
 			let remaining = opts.tests - qhBench.getTestedCount();
 			let iters = Math.max(1, Math.min(remaining, Math.floor(200 / strings.length)));
-			let found = qhBench.search(complexity, iters);
+			let maxCost = bestBench === null ? Infinity : bestBench.cost;
+			let found = qhBench.search(complexity, iters, maxCost);
 			if (
 				found &&
 				(bestBench === null ||
