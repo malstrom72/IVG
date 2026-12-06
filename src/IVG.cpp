@@ -559,14 +559,14 @@ static int findStandardColorName(size_t n /* string length */, const char* s /* 
 		"navy", "olive", "purple", "red", "silver", "teal", "white", "yellow"
 	};
 	static const int HASH_TABLE[32] = {
-		-1, -1, -1, 5, 14, 1, 4, 15, -1, 16, 9, 13, -1, -1, 2, -1,
-		11, 8, 12, 6, -1, -1, 3, 10, 7, -1, 0, -1, -1, -1, -1, -1
+		11, 15, 6, -1, -1, -1, 12, -1, 14, 7, 4, 10, -1, -1, 8, 16,
+		-1, -1, -1, 9, -1, -1, 5, 13, -1, 2, -1, 3, 1, -1, -1, 0
 	};
 	const unsigned char* p = (const unsigned char*) s;
 	if (n < 3 || n > 7) {
 		return -1;
 	}
-	int stringIndex = HASH_TABLE[((0u + p[3]) << 2 ^ p[0]) & 31u];
+	int stringIndex = HASH_TABLE[(p[0] * 155u + p[3]) & 31u];
 	return (stringIndex >= 0 && strcmp(s, STRINGS[stringIndex]) == 0) ? stringIndex : -1;
 }
 
@@ -1362,30 +1362,22 @@ static int findIVGInstruction(size_t n /* string length */, const char* s /* zer
 		"context", "wipe", "options", "reset", "ellipse", "star", "mask", "bounds",
 		"define", "font", "text", "image", "line", "polygon"
 	};
-	static const int HASH_TABLE[256] = {
-		1, -1, -1, -1, 17, -1, -1, -1, 2, -1, -1, -1, -1, -1, -1, -1,
-		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 16, -1, -1, -1,
-		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-		-1, -1, 6, -1, -1, -1, 14, -1, 18, -1, -1, -1, -1, -1, -1, 20,
-		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 13, -1, -1,
-		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-		3, -1, -1, -1, 5, -1, -1, 11, -1, -1, 4, -1, -1, -1, -1, 15,
-		19, -1, -1, 8, -1, -1, -1, -1, -1, -1, -1, -1, 21, -1, -1, -1,
-		-1, -1, -1, -1, -1, -1, -1, -1, 0, -1, -1, -1, -1, -1, -1, -1,
-		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 9, 7, -1, -1,
-		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-		22, -1, -1, 10, -1, -1, -1, -1, -1, -1, 12, -1, -1, -1, -1, -1
+	static const int HASH_TABLE[128] = {
+		1, 6, -1, -1, -1, 12, -1, -1, -1, -1, -1, -1, -1, -1, 16, -1,
+		-1, 8, -1, -1, 0, -1, -1, -1, -1, -1, -1, -1, 5, -1, -1, -1,
+		-1, -1, 14, -1, 9, 21, -1, -1, -1, 17, -1, -1, -1, -1, -1, -1,
+		-1, -1, -1, -1, 19, -1, -1, -1, -1, 13, -1, 15, -1, -1, -1, -1,
+		-1, -1, 4, -1, -1, -1, -1, -1, -1, -1, -1, -1, 2, -1, -1, -1,
+		-1, -1, -1, -1, 18, 10, -1, -1, -1, 11, -1, -1, -1, -1, -1, -1,
+		-1, -1, -1, 7, -1, -1, -1, -1, 3, -1, -1, -1, -1, -1, -1, -1,
+		-1, -1, -1, -1, -1, -1, -1, 20, -1, 22, -1, -1, -1, -1, -1, -1
 	};
 	const unsigned char* p = (const unsigned char*) s;
 	assert(s[n] == '\0');
 	if (n < 3 || n > 7) {
 		return -1;
 	}
-	int stringIndex = HASH_TABLE[(p[3] * p[0]) & 255u];
+	int stringIndex = HASH_TABLE[(p[3] + ((0u + p[0]) << 4)) & 127u];
 	return (stringIndex >= 0 && strcmp(s, STRINGS[stringIndex]) == 0) ? stringIndex : -1;
 }
 
@@ -1645,15 +1637,15 @@ static int findAlignmentKeyword(size_t n /* string length */, const char* s /* s
 		"left", "center", "right", "top", "middle", "bottom"
 	};
 	static const int HASH_TABLE[32] = {
-		-1, -1, 5, 1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 4, -1, -1,
-		-1, -1, 2, -1, 3, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
+		-1, -1, -1, -1, 4, -1, 0, 2, -1, -1, -1, -1, -1, -1, 1, -1,
+		3, -1, -1, -1, 5, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
 	};
 	const unsigned char* p = (const unsigned char*) s;
 	assert(s[n] == '\0');
 	if (n < 3 || n > 6) {
 		return -1;
 	}
-	int stringIndex = HASH_TABLE[(p[0]) & 31u];
+	int stringIndex = HASH_TABLE[(p[2]) & 31u];
 	return (stringIndex >= 0 && strcmp(s, STRINGS[stringIndex]) == 0) ? stringIndex : -1;
 }
 
@@ -2634,15 +2626,14 @@ static int findIVGFontInstruction(size_t n /* string length */, const char* s /*
 	static const char* STRINGS[3] = {
 		"metrics", "glyph", "kern"
 	};
-	static const int HASH_TABLE[8] = {
-		-1, -1, -1, 2, -1, 0, -1, 1
+	static const int HASH_TABLE[4] = {
+		2, 1, -1, 0
 	};
-	const unsigned char* p = (const unsigned char*) s;
 	assert(s[n] == '\0');
 	if (n < 4 || n > 7) {
 		return -1;
 	}
-	int stringIndex = HASH_TABLE[(p[0]) & 7u];
+	int stringIndex = HASH_TABLE[(n) & 3u];
 	return (stringIndex >= 0 && strcmp(s, STRINGS[stringIndex]) == 0) ? stringIndex : -1;
 }
 

@@ -454,22 +454,18 @@ int Interpreter::findFunction(int n /* string length */, const char* s /* string
 		"log10", "sin", "sinh", "sqrt", "tan", "tanh", "round", "atan2", "hypot", "pi", 
 		"len", "def"
 	};
-	static const int HASH_TABLE[128] = {
-		19, -1, -1, -1, 5, -1, -1, 8, -1, -1, -1, -1, 11, -1, -1, -1,
-		-1, 6, -1, 0, -1, -1, -1, -1, -1, -1, 13, -1, 14, -1, -1, -1,
-		-1, -1, -1, -1, 21, -1, 10, -1, -1, 1, -1, -1, -1, -1, -1, -1,
-		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-		18, -1, -1, -1, -1, -1, -1, -1, -1, 4, -1, -1, -1, -1, -1, 2,
-		7, 17, -1, -1, 20, -1, 12, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-		-1, -1, -1, -1, -1, -1, 15, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-		3, -1, 16, -1, 9, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1
+	static const int HASH_TABLE[64] = {
+		11, -1, -1, 17, -1, 14, -1, -1, -1, 15, -1, -1, -1, 21, -1, -1,
+		-1, -1, 4, -1, -1, 12, -1, -1, 6, 13, 2, -1, 1, 20, -1, 18,
+		-1, -1, 3, -1, 9, -1, 8, 19, 16, -1, -1, -1, -1, -1, -1, -1,
+		-1, -1, -1, -1, -1, -1, -1, 0, 7, -1, -1, -1, 10, 5, -1, -1
 	};
 	const unsigned char* p = (const unsigned char*) s;
 	assert(s[n] == '\0');
 	if (n < 2 || n > 5) {
 		return -1;
 	}
-	int stringIndex = HASH_TABLE[(p[2] * (p[1] ^ n)) & 127u];
+	int stringIndex = HASH_TABLE[((0u + n) * p[0] ^ 135u - p[2]) & 63u];
 	return (stringIndex >= 0 && strcmp(s, STRINGS[stringIndex]) == 0) ? stringIndex : -1;
 }
 
@@ -482,18 +478,16 @@ int Interpreter::findBuiltInInstruction(int n, const char* s) {
 		"_debug", "call", "for", "format", "if", "include", "local", "meta", "repeat",
 		"return", "stop", "trace"
 	};
-	static const int HASH_TABLE[64] = {
-		4, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-		7, -1, -1, -1, -1, -1, 2, -1, -1, -1, -1, -1, -1, -1, 0, -1,
-		8, -1, -1, -1, -1, 11, -1, -1, -1, -1, -1, -1, 3, -1, -1, 6,
-		1, -1, -1, -1, -1, 5, -1, -1, 9, -1, -1, -1, 10, -1, -1, -1
+	static const int HASH_TABLE[32] = {
+		8, -1, 3, -1, 9, -1, -1, -1, -1, -1, -1, 5, 1, -1, -1, 10,
+		4, -1, -1, -1, 7, 0, -1, -1, -1, 11, 2, 6, -1, -1, -1, -1
 	};
 	const unsigned char* p = (const unsigned char*) s;
 	assert(s[n] == '\0');
 	if (n < 2 || n > 7) {
 		return -1;
 	}
-	int stringIndex = HASH_TABLE[(p[2] * n) & 63u];
+	int stringIndex = HASH_TABLE[(p[2] - ((0u + n) << 3)) & 31u];
 	return (stringIndex >= 0 && strcmp(s, STRINGS[stringIndex]) == 0) ? stringIndex : -1;
 }
 
