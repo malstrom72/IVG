@@ -50,7 +50,6 @@ Options:
 - `--seed N`: seed all internal randomness with a single 32-bit value for fully deterministic
   output.
 
-
 ### Input formats
 
 Strings are read from a file or standard input. Each line may be:
@@ -60,6 +59,14 @@ Strings are read from a file or standard input. Each line may be:
 
 Quoted strings support standard C escape sequences such as `\n` or `\xFF`, allowing spaces and
 binary data.
+
+The generated lookup works on bytes, like the C strings it is called with. Input is read as UTF-8
+text, and each string is stored as the bytes a C compiler stores for it: plain characters and
+`\u`/`\U` escapes become their UTF-8 bytes, while `\x` and octal escapes give one byte each (and
+must be at most `0xFF`). So `café` is the 5-byte string `"caf\xc3\xa9"`, and `"caf\xe9"` is a
+different, 4-byte string. Input that is not valid UTF-8 is rejected; write such bytes as `\x`
+escapes. Strings may not contain a zero byte, because the generated lookup compares with
+`strcmp`/`strncmp`.
 
 Example generating C code:
 
@@ -167,35 +174,41 @@ QuickHashGen exposes a few helper functions used by both the CLI and the web UI.
 These make it easier to integrate the engine and keep behavior consistent:
 
 - `makeCTemplate(options)`:
-	- Builds a C template string for `generateCOutput`.
-	- Options: `{ zeroTerminated, functionName, header?, includeAssert?, includeSeedComment? }`.
+  - Builds a C template string for `generateCOutput`.
+  - Options: `{ zeroTerminated, functionName, header?, includeAssert?, includeSeedComment? }`.
+  - Its `${unusedPointer}` slot becomes `(void) p;` when the hash expression reads no characters,
+    so the generated code compiles without warnings under `-Wall -Wextra`.
 
 - `computeTableBounds(strings)`:
-	- Returns `{ minSize, maxSize }` where `minSize` is the next power of two ≥ `strings.length` and
-	  `maxSize = minSize * 8`.
+  - Returns `{ minSize, maxSize }` where `minSize` is the next power of two ≥ `strings.length` and
+    `maxSize = minSize * 8`.
 
 - `iterationsFor(stringsLength, base=200)`:
-	- Computes a per-iteration budget `Math.max(1, Math.floor(base / stringsLength))` for smoother
-	  progress.
+  - Computes a per-iteration budget `Math.max(1, Math.floor(base / stringsLength))` for smoother
+    progress.
 
-- `scheduleStep(qh, best, rng, stringsLength, remainingTests?)`:
-	- Chooses a complexity and iteration budget, then performs one search step on a `QuickHashGen`
-	  instance.
-	- `rng` must provide `nextInt(max)`.
+- `scheduleStep(qh, best, rng, stringsLength, remainingTests?)`: - Chooses a complexity up to `best.complexity + 2` and an iteration budget, then performs one
+  search step on a `QuickHashGen` instance. - Caps search cost at `best.cost` when `best` is not `null`. - `rng` must provide `nextInt(max)`.
 
 - Seed helpers:
-	- `parseSeedComment(text)` parses `// Seed: N` from a C snippet.
-	- `formatSeedComment(seed)` returns the normalized seed comment string.
+  - `parseSeedComment(text)` parses `// Seed: N` from a C snippet.
+  - `formatSeedComment(seed)` returns the normalized seed comment string.
 
 - C code patching helpers:
-	- `updateCCodeWithSolution(code, qh, found, templateOptions)` updates an existing C snippet
-	  in-place (table size, initializer, hash expr, seed comment), or generates a new one if none
-	  is present.
-	- `findInitializerRange(code, declStart)` and `findMatchingSquare(code, openIndex)` are exposed
-	  for custom patching.
-	- `updateCCodeMetadata(code, strings?)` updates `STRINGS[...]` length and the `if (n < .. ||
-	  n > ..)` guard based on a list of strings; if `strings` is omitted, it tries to extract
-	  strings from the code.
+  - `updateCCodeWithSolution(code, qh, found, templateOptions)` updates an existing C snippet
+    in-place (table size, initializer, hash expr, seed comment). If the code lacks a `STRINGS`
+    array, a `HASH_TABLE` declaration with initializer, or the `HASH_TABLE[...]` lookup after it,
+    it generates a new snippet from the template instead.
+  - `findInitializerRange(code, declStart)` and `findMatchingSquare(code, openIndex)` are exposed
+    for custom patching.
+  - `updateCCodeMetadata(code, strings?)` updates `STRINGS[...]` length and the `if (n < .. ||
+n > ..)` guard based on a list of strings; if `strings` is omitted, it reads them from the
+    `STRINGS` initializer.
+  - `parseStringsFromCode(text)` returns the strings of a `STRINGS` initializer, or parses `text`
+    with `parseQuickHashGenInput` if it has none.
+  - `invalidateZeroTerminatedExpression(code, minLength)` replaces a hash expression that reads
+    `p[minLength]` or beyond unguarded (valid only for zero-terminated strings) with a comment that
+    does not compile. The web UI uses it when "Expect Zero Termination" is switched off.
 
 These helpers are exported from `QuickHashGenCore.js` and are used internally by both the CLI and
 the browser UI to keep outputs aligned.
@@ -206,34 +219,40 @@ the browser UI to keep outputs aligned.
 integration:
 
 - **`QuickHashGen`**: the core search engine. The constructor accepts `(strings, minTableSize,
-    maxTableSize, zeroTerminated, allowMultiplication, allowLength, useEvalEngine=false,
-    evalTest=false, seed0?, seed1?)`.
+maxTableSize, zeroTerminated, allowMultiplication, allowLength, useEvalEngine=false,
+evalTest=false, seed0?, seed1?)`.
 
-	If `seed0` is omitted the PRNG is seeded randomly; providing `seed0`(and optionally `seed1`)
-	yields deterministic output.
+  If `seed0` is omitted the PRNG is seeded randomly; providing `seed0`(and optionally `seed1`)
+  yields deterministic output.
 
-	Methods include:
+  Methods include:
 
-	- `search(complexity, iterations)`: explore random expressions and return the first
-	  collision-free solution or `null`.
-	- `getTestedCount()`: total number of expressions evaluated so far.
-	- `randomInt(max)`: draw a pseudo-random integer in `[0, max)`.
-	- `generateCExpression(solution)`: build a C hash expression string.
-	- `generateJSExpression(solution)`: build a JavaScript hash expression string.
-	- `generateJSEvaluator(solution)`: build a CSP-safe evaluator function.
-	- `generateCOutput(template, solution)`: populate a C template using a solution object returned
-	  by `search` (internally uses `generateCExpression`).
+            - `search(complexity, iterations, maxCost?)`: explore random expressions capped at
+              `maxCost` (default `Infinity`) and return the first collision-free solution or `null`.
 
-- **`parseQuickHashGenInput(text)`**: parse newline or C-style quoted strings into an array,
-    mirroring CLI input handling.
+  - `getTestedCount()`: total number of expressions evaluated so far.
+  - `randomInt(max)`: draw a pseudo-random integer in `[0, max)`.
+  - `generateCExpression(solution)`: build a C hash expression string.
+  - `generateJSExpression(solution)`: build a JavaScript hash expression string.
+  - `generateJSEvaluator(solution)`: build a CSP-safe evaluator function.
+  - `generateCOutput(template, solution)`: populate a C template using a solution object returned
+    by `search` (internally uses `generateCExpression`).
+
+  Strings must be byte strings (char codes 0-255, see [Input formats](#input-formats)) without zero
+  bytes; the constructor throws otherwise. Convert text with `utf8Encode`.
+
+- **`parseQuickHashGenInput(text)`**: parse newline or C-style quoted strings into an array of
+  byte strings, mirroring CLI input handling.
+
+- **`utf8Encode(text)`**: convert a JavaScript string to its UTF-8 byte string.
 
 - **`stringListToC(strings, columns, prefix)`** and **`numberListToC(numbers, columns, base,
-    prefix)`**: format arrays as C initializers.
+prefix)`**: format arrays as C initializers.
 
 - **`toHex(i, length)`**: format a number as a zero-padded hexadecimal string.
 
-- **`parseCString`** / **`escapeCString`**: convert between C-style quoted strings and raw
-    JavaScript strings.
+- **`parseCString`** / **`escapeCString`**: convert between C-style quoted strings and byte
+  strings. `escapeCString` throws for char codes above `0xFF`.
 
 - **`XorshiftPRNG2x32`**: deterministic pseudo-random number generator used during the search.
 
@@ -279,27 +298,34 @@ With `NODE_ENV` unset or set to `production`, these assertions and tests are ski
 ## Fuzz loop (native)
 
 The `tests/fuzzLoop.sh` script continuously fuzzes QuickHashGen by generating random string sets,
-emitting C++ via `tests/QuickHashGenTest.node.js`, compiling with `g++`, and executing the
-resulting binary. This helps surface edge cases and regressions.
+emitting C++ via `tests/QuickHashGenTest.node.js`, compiling it with AddressSanitizer and
+UndefinedBehaviorSanitizer, and executing the resulting binary. The program looks up every string
+and many non-members (random strings and near misses), each copied into a heap buffer of exactly
+its size, so a read past a string or a signed overflow fails the run. Odd seeds test zero-terminated
+mode, even seeds `--no-zero-termination` mode.
 
-- Requirements: Node.js and a C++ compiler (`g++`) available on PATH.
+- Requirements: Node.js and a C++ compiler with sanitizer support (`g++` by default) on PATH.
 
-- Run (POSIX/macOS/Linux):
-	```sh
-	chmod +x tests/fuzzLoop.sh
-	./tests/fuzzLoop.sh
-	```
+- Run (POSIX/macOS/Linux), optionally starting from seed `N`:
+
+  ```sh
+  chmod +x tests/fuzzLoop.sh
+  ./tests/fuzzLoop.sh [N]
+  ```
+
+  Set `CXX` to use another compiler (e.g. `CXX=clang++`) and `CXXFLAGS` to replace the default
+  `-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all`.
 
 - Behavior: prints `seed <N>` for each iteration, builds to a temporary folder, runs the binary, and
-  repeats with the next seed until you stop it (Ctrl-C). Temporary files are cleaned up
-  automatically.
+  repeats with the next seed until you stop it (Ctrl-C) or a run fails. Temporary files are cleaned
+  up automatically.
 
 - Reproduce a failing case: take the printed seed `N` and run:
-	```sh
-	node tests/QuickHashGenTest.node.js N > /tmp/test.cpp
-	g++ -o /tmp/test /tmp/test.cpp
-	/tmp/test
-	```
+  ```sh
+  node tests/QuickHashGenTest.node.js N > /tmp/test.cpp
+  g++ -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -o /tmp/test /tmp/test.cpp
+  /tmp/test
+  ```
 
 Note: `tests/QuickHashGenTest.node.js` seeds the generator deterministically from `N`, so the same
 seed reproduces the same dataset and result.
@@ -312,9 +338,14 @@ code. The app parses the contents, updates the `STRINGS` array and length guards
 the hash when you press **Start**. Editing the text or toggling any option automatically pauses the
 search so you can resume with new parameters.
 
+You can also try it live without cloning the repo:
+[QuickHashGen](https://htmlpreview.github.io/?https://github.com/malstrom72/QuickHashGen/blob/main/QuickHashGen.html)
+
 Checkboxes mirror the CLI flags, letting you disallow multiplications, omit the length variable,
 toggle zero-termination handling, and (when in debug mode) optionally run an evaluation check or
-switch to the `eval` engine.
+switch to the `eval` engine. Switching zero-termination off keeps the current hash expression only
+if it never reads the terminator; otherwise the expression is replaced by a comment that does not
+compile until you press **Start** again.
 
 ## License
 

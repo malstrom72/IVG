@@ -89,3 +89,96 @@ console.log("helpers tests passed");
 	// Guard updated to new min/max
 	assert(updated.includes("if (n < 1 || n > 3)"));
 }
+
+// updateCCodeWithSolution must not patch code that lacks a HASH_TABLE declaration
+// (it used to write the table numbers into the STRINGS initializer)
+{
+	const strings = ["aa", "bb", "cc"];
+	const qh = new core.QuickHashGen(strings, 4, 32, true, true, true, false, false, 5);
+	const rng = new core.XorshiftPRNG2x32(5);
+	let best = null;
+	while (qh.getTestedCount() < 500) {
+		const found = core.scheduleStep(qh, best, rng, strings.length, 500 - qh.getTestedCount());
+		if (found && (best === null || found.cost < best.cost)) best = found;
+	}
+	const opts = { zeroTerminated: true, functionName: "lookup", header: "/* Built with QuickHashGen */\n", includeSeedComment: true };
+	const full = qh.generateCOutput(core.makeCTemplate(opts), best);
+	const onlyStrings = 'static const char* STRINGS[3] = { "aa", "bb", "cc" };\nint x = 5;\n';
+	assert.strictEqual(core.updateCCodeWithSolution(onlyStrings, qh, best, opts), full);
+	assert.deepStrictEqual(core.parseStringsFromCode(full), strings);
+	// a table declaration without a lookup after it is not patched either
+	const noLookup = full.replace(/\tint stringIndex = HASH_TABLE\[.*\];\n/, "");
+	assert.strictEqual(core.updateCCodeWithSolution(noLookup, qh, best, opts), full);
+}
+
+// updateCCodeMetadata without a string list reads the STRINGS initializer
+// (it used to count every line of the C code as a string)
+{
+	const code =
+		"/* Built with QuickHashGen */\nstatic int lookup(int n, const char* s) {\n" +
+		'\tstatic const char* STRINGS[2] = {\n\t\t"a", "bbb", "cc"\n\t};\n\tif (n < 0 || n > 0) return -1;\n}\n';
+	const updated = core.updateCCodeMetadata(code);
+	assert(updated.includes("STRINGS[3]"), updated);
+	assert(updated.includes("if (n < 1 || n > 3)"), updated);
+}
+
+// invalidateZeroTerminatedExpression: unguarded p[minLength] reads the terminator
+{
+	const code = (expr) =>
+		'static const char* STRINGS[2] = { "ab", "abc" };\n\tstatic const int HASH_TABLE[4] = {\n\t\t0, 1, -1, -1\n\t};\n\tint stringIndex = HASH_TABLE[' +
+		expr +
+		"];\n";
+	const unsafe = code("(p[2] + n) & 3u");
+	const invalidated = core.invalidateZeroTerminatedExpression(unsafe, 2);
+	assert(!invalidated.includes("p[2]") && invalidated.includes("HASH_TABLE[/* stale"), invalidated);
+	for (const safe of ["(p[1] + n) & 3u", "((2 < n ? p[2] : 0) + p[0]) & 3u"]) {
+		assert.strictEqual(core.invalidateZeroTerminatedExpression(code(safe), 2), code(safe));
+	}
+}
+
+// An empty string without zero termination must never be read unguarded (it used
+// to emit p[0] for n == 0: nextInt(0) gave NaN, used as index 0)
+{
+	const strings = ["", "ab", "abc", "xyz"];
+	for (let seed = 1; seed <= 30; ++seed) {
+		const qh = new core.QuickHashGen(strings, 4, 32, false, true, true, false, false, seed);
+		const rng = new core.XorshiftPRNG2x32(seed);
+		let best = null;
+		while (qh.getTestedCount() < 1000) {
+			const found = core.scheduleStep(qh, best, rng, strings.length, 1000 - qh.getTestedCount());
+			if (found && (best === null || found.cost < best.cost)) best = found;
+		}
+		const expr = qh.generateCExpression(best).replace(/\(\d+ < n \? p\[\d+\] : 0\)/g, "");
+		assert(!/p\[/.test(expr), "unguarded read for seed " + seed + ": " + qh.generateCExpression(best));
+	}
+}
+
+// "(void) p;" is emitted only when the hash expression reads no characters (else
+// -Wall warns about an unused p), and patching keeps it in sync with the expression
+{
+	const UNUSED = "\t(void) p; /* the hash expression reads no characters */\n";
+	const opts = { zeroTerminated: true, functionName: "lookup", header: "/* Built with QuickHashGen */\n", includeSeedComment: true };
+	const solve = (strings, seed) => {
+		const b = core.computeTableBounds(strings);
+		const qh = new core.QuickHashGen(strings, b.minSize, b.maxSize, true, true, true, false, false, seed);
+		const rng = new core.XorshiftPRNG2x32(seed);
+		let best = null;
+		while (qh.getTestedCount() < 1000) {
+			const found = core.scheduleStep(qh, best, rng, strings.length, 1000 - qh.getTestedCount());
+			if (found && (best === null || found.cost < best.cost)) best = found;
+		}
+		return { qh, best, full: qh.generateCOutput(core.makeCTemplate(opts), best) };
+	};
+	const byLength = solve(["a", "bb", "ccc"], 1); // n alone separates these
+	assert(!byLength.qh.generateCExpression(byLength.best).includes("p["), byLength.full);
+	assert(byLength.full.includes(UNUSED), byLength.full);
+	const byChars = solve(["ab", "cd", "ef"], 1); // same length: must read characters
+	assert(byChars.qh.generateCExpression(byChars.best).includes("p["), byChars.full);
+	assert(!byChars.full.includes("(void) p;"), byChars.full);
+	// patching adds the line when the new expression doesn't read p, and removes it when it does
+	assert.strictEqual(core.updateCCodeWithSolution(byLength.full.replace(UNUSED, ""), byLength.qh, byLength.best, opts), byLength.full);
+	const withStale = byChars.full.replace("(const unsigned char*) s;\n", "(const unsigned char*) s;\n" + UNUSED);
+	assert.strictEqual(core.updateCCodeWithSolution(withStale, byChars.qh, byChars.best, opts), byChars.full);
+}
+
+console.log("C code helper tests passed");
