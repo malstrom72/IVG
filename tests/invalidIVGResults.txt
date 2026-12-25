@@ -45,11 +45,14 @@ Testing ivg3_comma_gradient: expecting "Too few list elements (got 2, expected a
 Testing missing_font_name: expecting "Missing font "missing"." ... PASS
 Testing missing_format: expecting "Too few list elements (got 1, expected at least 4)." ... PASS
 Testing multiple_bounds: expecting "Multiple "bounds" declarations." ... PASS
+Testing negative_clip_height: expecting "Negative clip height "-4"." ... PASS
 Testing negative_clip_width: expecting "Negative clip width "-10"." ... PASS
 Testing negative_ellipse_radius: expecting "Negative ellipse radius "-5"." ... PASS
 Testing negative_glyph_advance: expecting "Negative glyph advance "-1" in the font definition." ... PASS
+Testing negative_rect_height: expecting "Negative rectangle height "-4"." ... PASS
 Testing negative_rect_width: expecting "Negative rectangle width "-5"." ... PASS
 Testing negative_rounded_radius: expecting "Negative rounded corner radius "-1"." ... PASS
+Testing negative_rounded_radius_second: expecting "Negative rounded corner radius "-3"." ... PASS
 Testing negative_star_radius: expecting "Negative star radius "-1"." ... PASS
 Testing opacity_trailing_garbage: expecting "Invalid opacity "80junk"." ... PASS
 Testing path_arc_move_too_few: expecting "Too few list elements (got 2, expected at least 3)." ... PASS
