@@ -1265,7 +1265,7 @@ void IVGExecutor::executeImage(Interpreter& impd, ArgumentsContainer& args) {
 			impd.throwRunTimeError(String("Negative clip width: ") + impd.toString(numbers[2]));
 		}
 		if (numbers[3] < 0.0) {
-			impd.throwRunTimeError(String("Negative clip height: ") + impd.toString(numbers[2]));
+			impd.throwRunTimeError(String("Negative clip height: ") + impd.toString(numbers[3]));
 		}
 		sourceRectangle = IntRect(static_cast<int>(floor(numbers[0]))
 				, static_cast<int>(floor(numbers[1]))
@@ -1396,7 +1396,7 @@ bool IVGExecutor::execute(Interpreter& impd, const String& instruction, const St
 				impd.throwRunTimeError(String("Negative rectangle width: ") + impd.toString(numbers[2]));
 			}
 			if (numbers[3] < 0.0) {
-				impd.throwRunTimeError(String("Negative rectangle height: ") + impd.toString(numbers[2]));
+				impd.throwRunTimeError(String("Negative rectangle height: ") + impd.toString(numbers[3]));
 			}
 
 			Path p;
@@ -1409,7 +1409,8 @@ bool IVGExecutor::execute(Interpreter& impd, const String& instruction, const St
 					rounded[1] = rounded[0];
 				}
 				if (rounded[0] < 0.0 || rounded[1] < 0.0) {
-					impd.throwRunTimeError(String("Negative rounded corner radius: ") + impd.toString(numbers[numbers[0] < 0.0 ? 0 : 1]));
+					impd.throwRunTimeError(String("Negative rounded corner radius: ")
+							+ impd.toString(rounded[0] < 0.0 ? rounded[0] : rounded[1]));
 				}
 				p.addRoundedRect(numbers[0], numbers[1], numbers[2], numbers[3], min(rounded[0], numbers[2] * 0.5)
 						, min(rounded[1], numbers[3] * 0.5), currentContext->calcCurveQuality());
